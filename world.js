@@ -71,6 +71,10 @@ export function build(scene){
   detail(cyl(radio,.007,.007,.12,mat(0x111111),.025,.16,0));detail(box(radio,.055,.045,.005,0x6fd08c,0,.04,.027));for(let i=0;i<3;i++)detail(box(radio,.05,.006,.005,0x777d86,0,-.02-i*.018,.027));
   detail(cyl(torch,.036,.03,.06,mat(0x30343a,.3,.8),0,0,-.13)).rotation.x=Math.PI/2;detail(ball(torch,.022,mat(0xfff3b0,.1),0,0,-.16));
   detail(box(pack,.03,.102,.142,0xd9c9a0,0,0,0));
+  const geo=new THREE.CylinderGeometry(.035,.017,.7,16);geo.rotateZ(-Math.PI/2);
+  const bat=mesh(scene,geo,woodM,-.2,1.135,-.93);detail(cyl(bat,.022,.022,.18,mat(0x222222,.9),-.26,0,0)).rotation.z=Math.PI/2;
+  const gun=box(scene,.2,.05,.04,0x1b1e22,.54,1.17,-.9);detail(box(gun,.05,.1,.035,0x2c2018,-.06,-.07,0));detail(box(gun,.015,.015,.015,0xff8a00,.09,.032,0));
+  for(const[o,kind,half]of[[bat,'bat',.035],[gun,'gun',.12]]){o.userData={kind,half,v:new THREE.Vector3(),home:o.position.clone(),lost:0};grabbables.push(o)}
   const barrier=group(scene,3.4,1,-3.5);for(let i=0;i<8;i++)box(barrier,.4,.12,.1,i%2?0xffffff:0xd63a2f,.2+i*.4,0,0);
   box(scene,.3,1.1,.3,0xf2c029,3.4,.55,-3.5);
   const gateCar=car(scene,0x2f6fb5);gateCar.position.set(5,0,-16);
