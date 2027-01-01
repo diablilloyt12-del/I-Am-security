@@ -30,23 +30,23 @@ function press(id,now){if(now<(pressed[id]??0))return;pressed[id]=now+900;const 
   if(id==='bar')barUp=!barUp;else decide(id==='ok')}
 // Agarrar y física
 const wp=new THREE.Vector3(),q=new THREE.Vector3();
-function nearest(p,max){let best=null;for(const o of W.grabbables){const d=o.position.distanceTo(p);if(d<max&&![...held.values()].some(h=>h.o===o)){best=o;max=d}}return best}
+function nearest(p,max){let best=null;for(const o of W.grabbables){let d=o.position.distanceTo(p);if(o.userData.kind){aim.copy(X).applyQuaternion(o.quaternion);const along=THREE.MathUtils.clamp(tip.copy(p).sub(o.position).dot(aim),-.33,.33);d=tip.copy(o.position).addScaledVector(aim,along).distanceTo(p)}if(d<max&&![...held.values()].some(h=>h.o===o)){best=o;max=d}}return best}
 const X=new THREE.Vector3(1,0,0),aim=new THREE.Vector3(),tip=new THREE.Vector3(),a5=new THREE.Vector3(),b5=new THREE.Vector3();
 const tracer=new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(),new THREE.Vector3()]),new THREE.LineBasicMaterial({color:0xffdd55}));tracer.visible=false;tracer.frustumCulled=false;scene.add(tracer);
-let hitUntil=0,swing=0,shotAt=0;
+let hitUntil=0,swing=0,shotAt=0;const yv=new THREE.Vector3(),zv=new THREE.Vector3(),basis=new THREE.Matrix4();
 const intruder=()=>v.date<15||v.name===BANNED;
-function strike(){const now=performance.now();if(!v||v.state==='down'||now<hitUntil)return;hitUntil=now+600;navigator.vibrate?.(80);
-  if(!intruder()){errors++;msg='Error: era inocente';v.state='out';v.path=[[2,-5],[1,-15]];return}
+function strike(){const now=performance.now();if(!v||v.state==='down'||v.innocent||now<hitUntil)return;hitUntil=now+600;navigator.vibrate?.(80);
+  if(!intruder()){v.innocent=true;errors++;msg='Error: era inocente';v.state='out';v.path=[[2,-5],[1,-15]];return}
   v.hits=(v.hits??0)+1;if(v.hits<2){msg='¡Golpe! Uno más';v.m.position.z-=.25;return}
   score++;msg='Intruso reducido';v.state='down';v.path=[];v.until=now+3000}
 const touching=p=>v&&p.y>.2&&p.y<1.9&&Math.hypot(p.x-v.m.position.x,p.z-v.m.position.z)<.35;
-function shoot(o){const now=performance.now();if(now<shotAt)return;shotAt=now+500;aim.copy(X).applyQuaternion(o.quaternion);ray.set(o.position,aim);ray.far=Infinity;
+function shoot(o){const now=performance.now();if(now<shotAt)return;shotAt=now+120;navigator.vibrate?.(20);aim.copy(X).applyQuaternion(o.quaternion);ray.set(o.position,aim);ray.far=Infinity;
   const hit=v&&ray.intersectObject(v.m,true)[0];const end=hit?hit.point:o.position.clone().addScaledVector(aim,15);
-  tracer.geometry.setFromPoints([o.position.clone().addScaledVector(aim,.1),end]);tracer.visible=true;setTimeout(()=>tracer.visible=false,90);if(hit){hitUntil=0;strike()}}
+  tracer.geometry.setFromPoints([o.position.clone().addScaledVector(aim,.42),end]);tracer.visible=true;setTimeout(()=>tracer.visible=false,90);if(hit){hitUntil=0;strike()}}
 function release(key){const h=held.get(key);if(h){h.o.userData.v.copy(h.vel).clampLength(0,5);held.delete(key)}}
-function hold(key,p,dt,dir){const h=held.get(key),k=h.o.userData.kind;if(k&&dir){h.o.quaternion.setFromUnitVectors(X,dir);p.addScaledVector(dir,k==='bat'?.28:.06)}h.vel.subVectors(p,h.o.position).divideScalar(Math.max(dt,.016));h.o.position.copy(p)}
+function hold(key,p,dt,dir){const h=held.get(key),k=h.o.userData.kind;if(k&&dir){zv.crossVectors(dir,yAx).normalize();yv.crossVectors(zv,dir);h.o.quaternion.setFromRotationMatrix(basis.makeBasis(dir,yv,zv));p.addScaledVector(dir,k==='bat'?.28:.11);if(k==='gun')p.addScaledVector(yv,.07)}h.vel.subVectors(p,h.o.position).divideScalar(Math.max(dt,.016));h.o.position.copy(p)}
 function physics(dt){for(const o of W.grabbables){if([...held.values()].some(h=>h.o===o))continue;const u=o.userData,p=o.position;
-  if(u.kind){o.quaternion.identity();u.lost=p.y<.5?u.lost+dt:0;if(u.lost>4){p.copy(u.home);u.v.set(0,0,0);u.lost=0}}
+  if(u.kind){o.quaternion.copy(u.rest);u.lost=p.y<.5?u.lost+dt:0;if(u.lost>4){p.copy(u.home);u.v.set(0,0,0);u.lost=0}}
   const prev=p.y-u.half;u.v.y-=9.8*dt;p.addScaledVector(u.v,dt);
   const desk=Math.abs(p.x)<.7&&Math.abs(p.z+.75)<.3&&prev>=1.09,floor=desk?1.1:0;
   if(p.y-u.half<floor){p.y=floor+u.half;u.v.y=u.v.y<-1?-u.v.y*.3:0;u.v.x*=.8;u.v.z*=.8}
@@ -64,7 +64,7 @@ function useHands(dt,now){hands.list.forEach((h,i)=>{
   const o=held.get(i).o,k=o.userData.kind;
   h.joints[k==='gun'?0:17].getWorldPosition(a5);h.joints[5].getWorldPosition(b5);b5.sub(a5).normalize();
   hold(i,wp,dt,b5);
-  if(k==='gun'){const bent=!up(8);if(bent&&h.indexUp)shoot(o);h.indexUp=!bent}
+  if(k==='gun'){const bent=!up(8);if(bent)shoot(o)}
   if(k==='bat'&&held.get(i).vel.length()>1.2&&touching(tip.copy(o.position).addScaledVector(b5,.22)))strike();
 })}
 function toggleDoor(now){if(now<doorUntil)return;doorUntil=now+1200;doorOpen=!doorOpen}
@@ -72,7 +72,7 @@ function toggleDoor(now){if(now<doorUntil)return;doorUntil=now+1200;doorOpen=!do
 const keys={},ray=new THREE.Raycaster(),stick={x:0,y:0},touches=new Map();
 addEventListener('keydown',e=>{keys[e.code]=1;if(e.code==='KeyE')act(0,0);if(e.code==='KeyQ')release('p')});addEventListener('keyup',e=>keys[e.code]=0);
 function act(x,y){const k=held.get('p')?.o.userData.kind;
-  if(k==='gun')return shoot(held.get('p').o);
+  if(k==='gun'){const o=held.get('p').o;for(let i=0;i<3;i++)setTimeout(()=>held.get('p')?.o===o&&shoot(o),i*140);return}
   if(k==='bat'){swing=.35;if(v&&camera.position.distanceTo(tip.copy(v.m.position).setY(1.6))<2){camera.getWorldDirection(aim);if(aim.dot(tip.sub(camera.position).normalize())>.6)strike()}return}
   if(held.has('p'))return release('p');ray.setFromCamera({x,y},camera);const hit=ray.intersectObjects([...W.buttons,...W.grabbables,W.door])[0];if(!hit||hit.distance>4)return;
   if(W.buttons.includes(hit.object))press(hit.object.userData.id,performance.now());else if(W.grabbables.includes(hit.object))held.set('p',{o:hit.object,vel:new THREE.Vector3()});else toggleDoor(performance.now())}
