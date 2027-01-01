@@ -1,0 +1,84 @@
+import * as THREE from 'three';
+import {build,person,box} from './world.js';
+import {Hands} from './hands.js';
+const renderer=new THREE.WebGLRenderer({antialias:true});renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));document.body.append(renderer.domElement);
+const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(70,1,.05,100),stereo=new THREE.StereoCamera();
+camera.position.set(0,1.6,0);camera.rotation.order='YXZ';camera.rotation.x=-.35;scene.add(camera);
+const W=build(scene),hands=new Hands(camera);
+const resize=()=>{renderer.setSize(innerWidth,innerHeight);camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix()};addEventListener('resize',resize);resize();
+let vr=false,running=false,yaw=0,pitch=-.35,orient=null,held=new Map(),score=0,errors=0,msg='';
+// Panel de información dentro del mundo
+const cv=document.createElement('canvas');cv.width=1024;cv.height=300;const cx=cv.getContext('2d'),tex=new THREE.CanvasTexture(cv);
+const hud=new THREE.Mesh(new THREE.PlaneGeometry(.75,.22),new THREE.MeshBasicMaterial({map:tex,transparent:true,depthTest:false}));hud.position.set(0,.3,-1);hud.renderOrder=9;camera.add(hud);
+let drawn='';
+function draw(lines){const k=lines.join();if(k===drawn)return;drawn=k;cx.clearRect(0,0,1024,300);cx.fillStyle='rgba(20,35,59,.85)';cx.fillRect(0,0,1024,300);cx.fillStyle='#fff';cx.font='38px system-ui';cx.textAlign='center';lines.forEach((l,i)=>cx.fillText(l,512,60+i*65,990));tex.needsUpdate=true}
+// Visitantes
+const NAMES=['Ana Ruiz','Luis Vega','Marta Gil','Iván Soto','Rosa León','Pablo Mora'],BANNED='Iván Soto';
+let v=null,n=0,barUp=false,doorOpen=false,doorUntil=0;
+function spawn(){const name=NAMES[n%6],date=[20,9,28,30,16,3][(n*5+1)%6],c=[0x3b7dd8,0x8e5bb5,0x2f9e7a,0xe07a3f][n%4];n++;
+  v={m:person(scene,c),name,date,path:[[0,-2.6]],state:'in'}}
+function decide(ok){if(!v||v.state!=='wait')return;const good=v.date>=15&&v.name!==BANNED;
+  if(ok===good){score++;msg='Correcto'}else{errors++;msg=ok?'Error: no debía pasar':'Error: tenía permiso'}
+  v.state='out';v.path=ok?[[-1.8,-3],[-4.4,-5.9],[-7,-5.9]]:[[2,-5],[1,-15]]}
+function walk(dt,t){if(!v)return spawn();const p=v.path[0],m=v.m.position;let moving=false;
+  if(p){const dx=p[0]-m.x,dz=p[1]-m.z,d=Math.hypot(dx,dz);if(d<.08)v.path.shift();else{moving=true;const s=Math.min(d,1.3*dt);m.x+=dx/d*s;m.z+=dz/d*s;v.m.rotation.y=Math.atan2(dx,dz)}}
+  else if(v.state==='in'){v.state='wait';v.m.rotation.y=0}else if(v.state==='out'){scene.remove(v.m);v=null;return}
+  v.m.userData.animate(t,moving)}
+const pressed={};
+function press(id,now){if(now<(pressed[id]??0))return;pressed[id]=now+900;const b=W.buttons.find(b=>b.userData.id===id);b.position.y=1.11;setTimeout(()=>b.position.y=1.13,200);navigator.vibrate?.(40);
+  if(id==='bar')barUp=!barUp;else decide(id==='ok')}
+// Agarrar y física
+const wp=new THREE.Vector3(),q=new THREE.Vector3();
+function nearest(p,max){let best=null;for(const o of W.grabbables){const d=o.position.distanceTo(p);if(d<max&&![...held.values()].some(h=>h.o===o)){best=o;max=d}}return best}
+function release(key){const h=held.get(key);if(h){h.o.userData.v.copy(h.vel).clampLength(0,5);held.delete(key)}}
+function hold(key,p,dt){const h=held.get(key);h.vel.subVectors(p,h.o.position).divideScalar(Math.max(dt,.016));h.o.position.copy(p)}
+function physics(dt){for(const o of W.grabbables){if([...held.values()].some(h=>h.o===o))continue;const u=o.userData,p=o.position,prev=p.y-u.half;u.v.y-=9.8*dt;p.addScaledVector(u.v,dt);
+  const desk=Math.abs(p.x)<.7&&Math.abs(p.z+.75)<.3&&prev>=1.09,floor=desk?1.1:0;
+  if(p.y-u.half<floor){p.y=floor+u.half;u.v.y=u.v.y<-1?-u.v.y*.3:0;u.v.x*=.8;u.v.z*=.8}
+  if(p.y<.5&&p.length()>20){p.set(0,1.3,-.65);u.v.set(0,0,0)}}}
+function useHands(dt,now){hands.list.forEach((h,i)=>{
+  if(!h.g.visible)return release(i);
+  for(const t of [4,8,12,16,20]){h.joints[t].getWorldPosition(wp);for(const b of W.buttons)if(wp.distanceTo(b.position)<.08)press(b.userData.id,now);
+    if(wp.distanceTo(W.door.getWorldPosition(q).add({x:.1,y:1.1,z:.9}))<.18)toggleDoor(now)}
+  h.joints[h.fist?9:8].getWorldPosition(wp);if(!h.fist){h.joints[4].getWorldPosition(q);wp.lerp(q,.5)}
+  if(!h.grip)release(i);else{if(!held.has(i)){const o=nearest(wp,.18);if(o)held.set(i,{o,vel:new THREE.Vector3()})}if(held.has(i))hold(i,wp,dt)}
+})}
+function toggleDoor(now){if(now<doorUntil)return;doorUntil=now+1200;doorOpen=!doorOpen}
+// Controles alternativos
+const keys={},ray=new THREE.Raycaster(),stick={x:0,y:0},touches=new Map();
+addEventListener('keydown',e=>{keys[e.code]=1;if(e.code==='KeyE')act(0,0)});addEventListener('keyup',e=>keys[e.code]=0);
+function act(x,y){if(held.has('p'))return release('p');ray.setFromCamera({x,y},camera);const hit=ray.intersectObjects([...W.buttons,...W.grabbables,W.door])[0];if(!hit||hit.distance>4)return;
+  if(W.buttons.includes(hit.object))press(hit.object.userData.id,performance.now());else if(W.grabbables.includes(hit.object))held.set('p',{o:hit.object,vel:new THREE.Vector3()});else toggleDoor(performance.now())}
+const el=renderer.domElement;
+el.onpointerdown=e=>{el.setPointerCapture(e.pointerId);touches.set(e.pointerId,{x:e.clientX,y:e.clientY,px:e.clientX,py:e.clientY,move:!vr&&e.clientX<innerWidth/2,t:performance.now()})};
+el.onpointermove=e=>{const t=touches.get(e.pointerId);if(!t)return;if(t.move){stick.x=THREE.MathUtils.clamp((e.clientX-t.x)/60,-1,1);stick.y=THREE.MathUtils.clamp((e.clientY-t.y)/60,-1,1)}else{yaw+=(e.clientX-t.px)*.005;pitch=THREE.MathUtils.clamp(pitch+(e.clientY-t.py)*.005,-1.4,1.4)}t.px=e.clientX;t.py=e.clientY};
+el.onpointerup=el.onpointercancel=e=>{const t=touches.get(e.pointerId);if(!t)return;touches.delete(e.pointerId);if(t.move)stick.x=stick.y=0;
+  if(performance.now()-t.t<250&&Math.hypot(e.clientX-t.x,e.clientY-t.y)<12)vr?act(0,0):act(e.clientX/innerWidth*2-1,1-e.clientY/innerHeight*2)};
+let padDown=false;
+function move(dt){const pad=[...(navigator.getGamepads?.()??[])].find(Boolean);let x=stick.x+(keys.KeyD|0)-(keys.KeyA|0),z=stick.y+(keys.KeyS|0)-(keys.KeyW|0);
+  if(pad){if(Math.abs(pad.axes[0])>.2)x+=pad.axes[0];if(Math.abs(pad.axes[1])>.2)z+=pad.axes[1];const b=pad.buttons[0].pressed;if(b&&!padDown)act(0,0);padDown=b}
+  if(hands.list[0].g.visible&&hands.list[0].point)z-=1;
+  camera.getWorldDirection(q);const a=Math.atan2(-q.x,-q.z),s=1.5*dt,p=camera.position;
+  const nx=THREE.MathUtils.clamp(p.x+(x*Math.cos(a)+z*Math.sin(a))*s,-4.5,12),nz=THREE.MathUtils.clamp(p.z+(z*Math.cos(a)-x*Math.sin(a))*s,-14,5.5);
+  if(!(Math.abs(nx)<.85&&nz<-.3&&nz>-1.2)){p.x=nx;p.z=nz}}
+// Giroscopio
+const eu=new THREE.Euler(),q1=new THREE.Quaternion(-Math.SQRT1_2,0,0,Math.SQRT1_2),zAx=new THREE.Vector3(0,0,1),yAx=new THREE.Vector3(0,1,0),qa=new THREE.Quaternion(),D=Math.PI/180;
+function look(){if(!vr||!orient){camera.rotation.set(pitch,yaw,0);return}
+  eu.set(orient.beta*D,orient.alpha*D,-orient.gamma*D,'YXZ');camera.quaternion.setFromEuler(eu).multiply(q1).multiply(qa.setFromAxisAngle(zAx,-(screen.orientation?.angle??window.orientation??0)*D)).premultiply(qa.setFromAxisAngle(yAx,yaw))}
+for(const b of document.querySelectorAll('[data-m]'))b.onclick=async()=>{vr=b.dataset.m==='vr';
+  if(vr){try{const ok=await DeviceOrientationEvent.requestPermission?.();if(ok==='denied')msg='Sin permiso de movimiento'}catch{}
+    addEventListener('deviceorientation',e=>{if(e.alpha!==null)orient=e});document.documentElement.requestFullscreen?.().then(()=>screen.orientation.lock?.('landscape')).catch(()=>{});navigator.wakeLock?.request('screen').catch(()=>{})}
+  document.getElementById('menu').remove();running=true;hands.init()};
+let last=performance.now();
+renderer.setAnimationLoop(now=>{const dt=Math.min((now-last)/1000,.05);last=now;const t=now/1000;
+  if(running){look();move(dt);camera.updateMatrixWorld();hands.update(now);camera.updateMatrixWorld(true);useHands(dt,now);
+    if(held.has('p')){hold('p',camera.localToWorld(wp.set(.15,-.15,-.5)),dt)}
+    physics(dt);walk(dt,t);
+    W.barrier.rotation.z+=((barUp?1.4:0)-W.barrier.rotation.z)*dt*3;
+    const near=v&&v.m.position.distanceTo(q.set(-4.9,0,-6))<1.6;W.door.rotation.y+=((doorOpen||near?1.6:0)-W.door.rotation.y)*dt*4;
+    const c=W.gateCar.position;if(c.z<-6||barUp||c.z>-1)c.z+=dt*3;if(c.z>12){c.z=-16;barUp=false}
+    W.traffic.position.x=(W.traffic.position.x+30+dt*7)%60-30;
+    draw([v?.state==='wait'?`${v.name} | pase válido hasta el día ${v.date}`:'Esperando visitante',`Hoy: 15 | Prohibido: ${BANNED}`,`Aciertos ${score}  Errores ${errors}  ${msg}`,hands.status])}
+  if(vr&&running){stereo.aspect=.5;scene.updateMatrixWorld();stereo.update(camera);const w=innerWidth/2,h=innerHeight;renderer.setScissorTest(true);
+    [stereo.cameraL,stereo.cameraR].forEach((cam,i)=>{renderer.setViewport(i*w,0,w,h);renderer.setScissor(i*w,0,w,h);renderer.render(scene,cam)})}
+  else renderer.render(scene,camera)});
