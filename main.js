@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import {build,person,box} from './world.js';
 import {Hands} from './hands.js';
-const renderer=new THREE.WebGLRenderer({antialias:true});renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));document.body.append(renderer.domElement);
+const renderer=new THREE.WebGLRenderer({antialias:true});renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));document.body.append(renderer.domElement);renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
 const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(70,1,.05,100),stereo=new THREE.StereoCamera();
 camera.position.set(0,1.6,0);camera.rotation.order='YXZ';camera.rotation.x=-.35;scene.add(camera);
 const W=build(scene),hands=new Hands(camera);
